@@ -1,0 +1,40 @@
+name: Gurbani Home - make cards
+
+# For now this only makes the cards and keeps them as a download on the run.
+# Posting to Instagram and Facebook gets added in later steps.
+on:
+  workflow_dispatch:
+    inputs:
+      what:
+        description: "Which cards"
+        type: choice
+        options: [all, quote, hukamnama]
+        default: all
+      day:
+        description: "India date, yyyy-MM-dd (blank for today)"
+        required: false
+        default: ""
+
+jobs:
+  render:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Get the Gurbani Home app code
+        uses: actions/checkout@v4
+        with:
+          repository: nisharmanat/gurbaniHome
+          token: ${{ secrets.GURBANIHOME_REPO_TOKEN }}
+          path: app
+
+      - name: Make the cards
+        run: gurbanihome/render.sh app out "${{ inputs.what }}" "${{ inputs.day }}"
+
+      - name: Keep the cards
+        uses: actions/upload-artifact@v4
+        with:
+          name: gurbanihome-cards
+          path: out/
+          retention-days: 7

@@ -9,6 +9,7 @@ simulator to make the day's cards (Daily Quote and Hukamnama, 1080 x 1350 for th
 then posts them to Instagram and the Gurbani Home Facebook Page.
 
 - `gurbanihome/render.sh`: builds the app, makes the cards, copies them to `out/`
+- `gurbanihome/plan_posts.py`: picks the images for each post (Hukamnama capped at `MAX_HUKAMNAMA_PAGES`) and writes the captions to `out/posts.json`
 - `.github/workflows/gurbanihome-render.yml`: run by hand from the Actions tab for now
 
 ### Secrets (Settings, Secrets and variables, Actions)

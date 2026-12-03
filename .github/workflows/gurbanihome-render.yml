@@ -32,6 +32,9 @@ jobs:
       - name: Make the cards
         run: gurbanihome/render.sh app out "${{ inputs.what }}" "${{ inputs.day }}"
 
+      - name: Plan the posts (images and captions)
+        run: python3 gurbanihome/plan_posts.py out
+
       - name: Keep the cards
         uses: actions/upload-artifact@v4
         with:

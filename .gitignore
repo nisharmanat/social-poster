@@ -1,3 +1,5 @@
 .DS_Store
 build/
 out/
+cards-branch/
+__pycache__/

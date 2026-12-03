@@ -1,8 +1,16 @@
-name: Gurbani Home - make cards
+name: Gurbani Home - make cards and post
 
-# For now this only makes the cards and keeps them as a download on the run.
-# Posting to Instagram and Facebook gets added in later steps.
 on:
+  schedule:
+    # Hukamnama: tries from 03:15 IST until it's posted (SGPC publishes around 3 to 3:30 AM IST).
+    # Runs after it's posted stop early. GitHub can start scheduled runs some minutes late.
+    - cron: "45 21 * * *"  # 03:15 IST
+    - cron: "15 22 * * *"  # 03:45 IST
+    - cron: "45 22 * * *"  # 04:15 IST
+    - cron: "30 23 * * *"  # 05:00 IST
+    - cron: "15 0 * * *"   # 05:45 IST
+    # Daily quote
+    - cron: "30 0 * * *"   # 06:00 IST
   workflow_dispatch:
     inputs:
       what:
@@ -14,15 +22,68 @@ on:
         description: "India date, yyyy-MM-dd (blank for today)"
         required: false
         default: ""
+      post:
+        description: "Also post to Instagram and Facebook"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: gurbanihome
+  cancel-in-progress: false
 
 jobs:
-  render:
+  run:
+    # Scheduled runs only happen once the POSTING_ENABLED variable is set to true.
+    if: github.event_name != 'schedule' || vars.POSTING_ENABLED == 'true'
     runs-on: macos-15
     timeout-minutes: 30
+    env:
+      FB_PAGE_TOKEN: ${{ secrets.FB_PAGE_TOKEN }}
+      FB_PAGE_ID: ${{ secrets.FB_PAGE_ID }}
+      IG_USER_ID: ${{ secrets.IG_USER_ID }}
     steps:
       - uses: actions/checkout@v4
 
+      - name: Decide what to do
+        id: decide
+        env:
+          EVENT: ${{ github.event_name }}
+          SCHEDULE: ${{ github.event.schedule }}
+          IN_WHAT: ${{ inputs.what }}
+          IN_DAY: ${{ inputs.day }}
+          IN_POST: ${{ inputs.post }}
+        run: |
+          if [ "$EVENT" = schedule ]; then
+            if [ "$SCHEDULE" = "30 0 * * *" ]; then what=quote; else what=hukamnama; fi
+            post=true; day=""
+          else
+            what="$IN_WHAT"; post="$IN_POST"; day="$IN_DAY"
+          fi
+          [ -n "$day" ] || day=$(TZ=Asia/Kolkata date +%F)
+          [[ "$day" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || { echo "Day must be yyyy-MM-dd"; exit 1; }
+          echo "what=$what" >> "$GITHUB_OUTPUT"
+          echo "post=$post" >> "$GITHUB_OUTPUT"
+          echo "day=$day" >> "$GITHUB_OUTPUT"
+          echo "Cards: $what for $day, post: $post"
+
+      - name: Check what's already posted today
+        id: done
+        if: steps.decide.outputs.post == 'true'
+        env:
+          DAY: ${{ steps.decide.outputs.day }}
+          WHAT: ${{ steps.decide.outputs.what }}
+        run: |
+          gurbanihome/cards.sh open "$DAY"
+          if python3 gurbanihome/post.py done "cards-branch/$DAY" "$WHAT"; then
+            echo "Already posted today, nothing to do."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Get the Gurbani Home app code
+        if: steps.done.outputs.skip != 'true'
         uses: actions/checkout@v4
         with:
           repository: nisharmanat/gurbaniHome
@@ -30,14 +91,48 @@ jobs:
           path: app
 
       - name: Make the cards
-        run: gurbanihome/render.sh app out "${{ inputs.what }}" "${{ inputs.day }}"
+        if: steps.done.outputs.skip != 'true'
+        env:
+          DAY: ${{ steps.decide.outputs.day }}
+          WHAT: ${{ steps.decide.outputs.what }}
+        run: gurbanihome/render.sh app out "$WHAT" "$DAY"
 
       - name: Plan the posts (images and captions)
+        if: steps.done.outputs.skip != 'true'
         run: python3 gurbanihome/plan_posts.py out
 
       - name: Keep the cards
+        if: steps.done.outputs.skip != 'true'
         uses: actions/upload-artifact@v4
         with:
           name: gurbanihome-cards
           path: out/
           retention-days: 7
+
+      - name: Put the images on the cards branch
+        id: host
+        if: steps.decide.outputs.post == 'true' && steps.done.outputs.skip != 'true'
+        env:
+          DAY: ${{ steps.decide.outputs.day }}
+          WHAT: ${{ steps.decide.outputs.what }}
+          REPO: ${{ github.repository }}
+        run: |
+          if python3 gurbanihome/post.py stage out "cards-branch/$DAY" "$WHAT"; then
+            sha=$(gurbanihome/cards.sh save "Cards for $DAY")
+            echo "base=https://raw.githubusercontent.com/$REPO/$sha/$DAY" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Post to Instagram and Facebook
+        if: steps.host.outputs.base != ''
+        env:
+          DAY: ${{ steps.decide.outputs.day }}
+          WHAT: ${{ steps.decide.outputs.what }}
+          BASE: ${{ steps.host.outputs.base }}
+        run: python3 gurbanihome/post.py post out "cards-branch/$DAY" "$BASE" "$WHAT"
+
+      - name: Save what was posted
+        if: always() && steps.host.outputs.base != ''
+        env:
+          DAY: ${{ steps.decide.outputs.day }}
+          WHAT: ${{ steps.decide.outputs.what }}
+        run: gurbanihome/cards.sh save "Posted $WHAT for $DAY" > /dev/null

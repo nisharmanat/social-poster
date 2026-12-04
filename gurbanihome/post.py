@@ -6,7 +6,7 @@ Usage:
   post.py stage <out-dir> <day-dir> <what>          copy images to post; exit 1 if nothing to post
   post.py post  <out-dir> <day-dir> <base-url> <what>
 
-<what> is quote, hukamnama or all. <day-dir> is the day's folder on the cards branch; what got
+<what> is quote, hukamnama, all or reel. <day-dir> is the day's folder on the cards branch; what got
 posted is recorded there as posted-<kind>.json, so a rerun never posts the same thing twice.
 Needs FB_PAGE_TOKEN, FB_PAGE_ID and IG_USER_ID in the environment.
 """
@@ -20,7 +20,9 @@ from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
-GRAPH = "https://graph.facebook.com/v21.0"
+API_VERSION = "v21.0"
+GRAPH = f"https://graph.facebook.com/{API_VERSION}"
+RUPLOAD = "https://rupload.facebook.com"
 PLATFORMS = ["instagram", "facebook"]
 
 
@@ -54,15 +56,28 @@ def call(path: str, params: dict, method: str = "POST") -> dict:
         raise RuntimeError(f"{path.split('/')[-1]}: HTTP {e.code} {e.read().decode(errors='replace')[:400]}") from None
 
 
-def wait_ready(container: str) -> None:
-    for _ in range(45):
+def upload_video(url: str, video: Path) -> None:
+    """Sends the video file itself to Meta's upload server (no public link needed)."""
+    data = video.read_bytes()
+    req = Request(url, data=data, headers={
+        "Authorization": f"OAuth {os.environ['FB_PAGE_TOKEN']}",
+        "offset": "0", "file_size": str(len(data)), "Content-Type": "application/octet-stream"})
+    try:
+        with urlopen(req, timeout=300) as r:
+            r.read()
+    except HTTPError as e:
+        raise RuntimeError(f"video upload: HTTP {e.code} {e.read().decode(errors='replace')[:400]}") from None
+
+
+def wait_ready(container: str, tries: int = 45) -> None:
+    for _ in range(tries):
         status = call(container, {"fields": "status_code"}, "GET").get("status_code")
         if status == "FINISHED":
             return
         if status in ("ERROR", "EXPIRED"):
             raise RuntimeError(f"Instagram container {container}: {status}")
         time.sleep(2)
-    raise RuntimeError(f"Instagram container {container} not ready after 90 seconds")
+    raise RuntimeError(f"Instagram container {container} not ready after {tries * 2} seconds")
 
 
 def post_instagram(urls: list[str], caption: str) -> str:
@@ -91,6 +106,24 @@ def post_facebook(urls: list[str], caption: str) -> str:
     return call(f"{page}/feed", params)["id"]
 
 
+def post_instagram_reel(video: Path, caption: str) -> str:
+    ig = os.environ["IG_USER_ID"]
+    r = call(f"{ig}/media", {"media_type": "REELS", "upload_type": "resumable", "caption": caption,
+                             "share_to_feed": "true", "thumb_offset": "2000"})
+    upload_video(r.get("uri") or f"{RUPLOAD}/ig-api-upload/{API_VERSION}/{r['id']}", video)
+    wait_ready(r["id"], tries=150)  # videos take longer to process
+    return call(f"{ig}/media_publish", {"creation_id": r["id"]})["id"]
+
+
+def post_facebook_reel(video: Path, caption: str) -> str:
+    page = os.environ["FB_PAGE_ID"]
+    r = call(f"{page}/video_reels", {"upload_phase": "start"})
+    upload_video(r.get("upload_url") or f"{RUPLOAD}/video-upload/{API_VERSION}/{r['video_id']}", video)
+    call(f"{page}/video_reels", {"upload_phase": "finish", "video_id": r["video_id"],
+                                 "video_state": "PUBLISHED", "description": caption})
+    return r["video_id"]
+
+
 # Commands
 
 def cmd_done(day_dir: Path, what: str) -> int:
@@ -107,7 +140,8 @@ def cmd_stage(out: Path, day_dir: Path, what: str) -> int:
         elif not post:
             print(f"{kind}: nothing to post ({'; '.join(posts.get('notes', [])) or 'no card'})")
         else:
-            for name in post["images"]:
+            # A Reel's video is uploaded straight to Meta, so it is not put on the cards branch.
+            for name in post.get("images", []):
                 shutil.copy2(out / name, day_dir / name)
             staged = True
     return 0 if staged else 1
@@ -120,14 +154,20 @@ def cmd_post(out: Path, day_dir: Path, base: str, what: str) -> int:
         post = posts.get(kind)
         if not post or is_done(day_dir, kind):
             continue
-        urls = [f"{base}/{name}" for name in post["images"]]
+        if kind == "reel":
+            media, what_posted = out / post["video"], f"Reel, {post.get('track')}"
+            fns = (("instagram", post_instagram_reel), ("facebook", post_facebook_reel))
+        else:
+            media = [f"{base}/{name}" for name in post["images"]]
+            what_posted = f"{len(media)} image{'s' if len(media) > 1 else ''}"
+            fns = (("instagram", post_instagram), ("facebook", post_facebook))
         record = marker(day_dir, kind)
-        for platform, fn in (("instagram", post_instagram), ("facebook", post_facebook)):
+        for platform, fn in fns:
             if platform in record:
                 continue
             try:
-                record[platform] = fn(urls, post["caption"])
-                print(f"{kind}: posted to {platform} ({len(urls)} image{'s' if len(urls) > 1 else ''})")
+                record[platform] = fn(media, post["caption"])
+                print(f"{kind}: posted to {platform} ({what_posted})")
             except Exception as e:  # keep going so the other platform still gets the post
                 failed = True
                 print(f"{kind}: {platform} failed: {e}", file=sys.stderr)

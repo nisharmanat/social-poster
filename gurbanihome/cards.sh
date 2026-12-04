@@ -26,7 +26,7 @@ save)
   git -C "$DIR" add -A
   git -C "$DIR" -c user.name="github-actions[bot]" \
     -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
-    commit -q -m "$2" || true
+    commit -q --allow-empty -m "$2"
   git -C "$DIR" push -q --force origin "$BRANCH"
   git -C "$DIR" rev-parse HEAD
   ;;

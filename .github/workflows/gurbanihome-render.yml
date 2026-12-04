@@ -11,12 +11,15 @@ on:
     - cron: "15 0 * * *"   # 05:45 IST
     # Daily quote
     - cron: "30 0 * * *"   # 06:00 IST
+    # Evening Reel of a random past quote, with a second try in case GitHub skips the first
+    - cron: "30 12 * * *"  # 18:00 IST
+    - cron: "0 13 * * *"   # 18:30 IST
   workflow_dispatch:
     inputs:
       what:
         description: "Which cards"
         type: choice
-        options: [all, quote, hukamnama]
+        options: [all, quote, hukamnama, reel]
         default: all
       day:
         description: "India date, yyyy-MM-dd (blank for today)"
@@ -57,17 +60,29 @@ jobs:
           IN_POST: ${{ inputs.post }}
         run: |
           if [ "$EVENT" = schedule ]; then
-            if [ "$SCHEDULE" = "30 0 * * *" ]; then what=quote; else what=hukamnama; fi
+            case "$SCHEDULE" in
+              "30 0 * * *") what=quote ;;
+              "30 12 * * *"|"0 13 * * *") what=reel ;;
+              *) what=hukamnama ;;
+            esac
             post=true; day=""
           else
             what="$IN_WHAT"; post="$IN_POST"; day="$IN_DAY"
           fi
           [ -n "$day" ] || day=$(TZ=Asia/Kolkata date +%F)
           [[ "$day" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || { echo "Day must be yyyy-MM-dd"; exit 1; }
+          # The Reel uses the quote card of a random past day.
+          if [ "$what" = reel ]; then
+            render_what=quote; render_day=$(python3 gurbanihome/reel.py pick-day "$day")
+          else
+            render_what=$what; render_day=$day
+          fi
           echo "what=$what" >> "$GITHUB_OUTPUT"
+          echo "render_what=$render_what" >> "$GITHUB_OUTPUT"
+          echo "render_day=$render_day" >> "$GITHUB_OUTPUT"
           echo "post=$post" >> "$GITHUB_OUTPUT"
           echo "day=$day" >> "$GITHUB_OUTPUT"
-          echo "Cards: $what for $day, post: $post"
+          echo "Cards: $what for $day (renders $render_what for $render_day), post: $post"
 
       - name: Check what's already posted today
         id: done
@@ -93,13 +108,21 @@ jobs:
       - name: Make the cards
         if: steps.done.outputs.skip != 'true'
         env:
-          DAY: ${{ steps.decide.outputs.day }}
-          WHAT: ${{ steps.decide.outputs.what }}
+          DAY: ${{ steps.decide.outputs.render_day }}
+          WHAT: ${{ steps.decide.outputs.render_what }}
         run: gurbanihome/render.sh app out "$WHAT" "$DAY"
 
       - name: Plan the posts (images and captions)
         if: steps.done.outputs.skip != 'true'
         run: python3 gurbanihome/plan_posts.py out
+
+      - name: Make the Reel video
+        if: steps.done.outputs.skip != 'true' && steps.decide.outputs.what == 'reel'
+        env:
+          DAY: ${{ steps.decide.outputs.day }}
+        run: |
+          command -v ffmpeg >/dev/null || brew install ffmpeg
+          python3 gurbanihome/reel.py make out app/social-audio "$DAY"
 
       - name: Keep the cards
         if: steps.done.outputs.skip != 'true'

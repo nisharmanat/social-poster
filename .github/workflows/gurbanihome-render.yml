@@ -72,14 +72,16 @@ jobs:
           [ -n "$day" ] || day=$(TZ=Asia/Kolkata date +%F)
           [[ "$day" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || { echo "Day must be yyyy-MM-dd"; exit 1; }
           # The Reel uses the quote card of a random past day.
+          # Its card has no date, since the quote isn't today's.
           if [ "$what" = reel ]; then
-            render_what=quote; render_day=$(python3 gurbanihome/reel.py pick-day "$day")
+            render_what=quote; render_day=$(python3 gurbanihome/reel.py pick-day "$day"); render_date=nodate
           else
-            render_what=$what; render_day=$day
+            render_what=$what; render_day=$day; render_date=""
           fi
           echo "what=$what" >> "$GITHUB_OUTPUT"
           echo "render_what=$render_what" >> "$GITHUB_OUTPUT"
           echo "render_day=$render_day" >> "$GITHUB_OUTPUT"
+          echo "render_date=$render_date" >> "$GITHUB_OUTPUT"
           echo "post=$post" >> "$GITHUB_OUTPUT"
           echo "day=$day" >> "$GITHUB_OUTPUT"
           echo "Cards: $what for $day (renders $render_what for $render_day), post: $post"
@@ -110,7 +112,8 @@ jobs:
         env:
           DAY: ${{ steps.decide.outputs.render_day }}
           WHAT: ${{ steps.decide.outputs.render_what }}
-        run: gurbanihome/render.sh app out "$WHAT" "$DAY"
+          DATE: ${{ steps.decide.outputs.render_date }}
+        run: gurbanihome/render.sh app out "$WHAT" "$DAY" "$DATE"
 
       - name: Plan the posts (images and captions)
         if: steps.done.outputs.skip != 'true'

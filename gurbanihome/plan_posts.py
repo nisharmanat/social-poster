@@ -12,6 +12,7 @@ from pathlib import Path
 # Most pages in the Hukamnama post (Instagram's API allows 10 per carousel):
 # Gurbani pages first, then Punjabi, then English.
 # On long days the last Punjabi or English pages are left out.
+# The app's render mode uses the same limit (CardRenderMode.maxPages).
 MAX_HUKAMNAMA_PAGES = 10  # Instagram API carousel limit
 
 QUOTE_HASHTAGS = "#Gurbani #Waheguru #Sikhi #DailyGurbani"
@@ -55,7 +56,10 @@ def hukamnama_post(h: dict, day: date) -> dict:
     if h.get("ang"):
         lines.append(f"Ang {h['ang']}")
     lines += ["", " ".join(HUKAMNAMA_FIXED_TAGS + rotating_tags(day))]
-    return {"images": images, "caption": "\n".join(lines), "pagesLeftOut": len(pages) - len(images)}
+    # The app stops at the same limit itself (so the source line lands on the last page kept)
+    # and reports what it left out.
+    left_out = h.get("pagesLeftOut", 0) + len(pages) - len(images)
+    return {"images": images, "caption": "\n".join(lines), "pagesLeftOut": left_out}
 
 
 def main() -> None:

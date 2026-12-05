@@ -1,0 +1,42 @@
+name: Card check (temporary)
+on:
+  workflow_dispatch:
+    inputs:
+      app_ref: {description: "gurbaniHome branch", default: feed-cards}
+      huk_days: {description: "Extra Hukamnama days", default: ""}
+permissions:
+  contents: write
+concurrency:
+  group: gurbanihome-check
+jobs:
+  check:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: nisharmanat/gurbaniHome
+          token: ${{ secrets.GURBANIHOME_REPO_TOKEN }}
+          ref: ${{ inputs.app_ref }}
+          path: app
+      - name: Render
+        env:
+          HUK_DAYS: ${{ inputs.huk_days }}
+        run: |
+          today=$(TZ=Asia/Kolkata date +%F)
+          mkdir -p preview
+          r() { name=$1; shift; rm -rf o; gurbanihome/render.sh app o "$@" > /dev/null || true
+                mkdir -p preview/$name; cp o/* preview/$name/ 2>/dev/null || true; ls preview/$name; }
+          r quote quote "$today"
+          r reelcard quote "$today" nodate
+          QUOTE_ID=856 r long856 quote "$today"
+          QUOTE_ID=962 r long962-nodate quote "$today" nodate
+          r huk-$today hukamnama "$today"
+          for d in $HUK_DAYS; do r huk-$d hukamnama "$d"; done
+      - name: Push previews
+        run: |
+          cd preview
+          git init -q -b preview && git add -A
+          git -c user.name=nisharmanat -c user.email=nisharmanat@gmail.com commit -qm "Card previews"
+          git push -q --force "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" preview

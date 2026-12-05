@@ -8,6 +8,7 @@ OUT="$2"
 WHAT="${3:-all}"
 DAY="${4:-}"
 NO_DATE="${5:-}"
+QUOTE_ID="${QUOTE_ID:-}"
 BUNDLE_ID="com.singh.GurbaniHome"
 BUILD="$PWD/build/gurbanihome"
 
@@ -32,6 +33,7 @@ xcrun simctl install "$UDID" "$APP"
 ARGS=(-renderCards "$WHAT")
 [ -n "$DAY" ] && ARGS+=(-renderDate "$DAY")
 [ "$NO_DATE" = nodate ] && ARGS+=(-renderNoDate)
+[ -n "$QUOTE_ID" ] && ARGS+=(-renderQuoteID "$QUOTE_ID")
 xcrun simctl launch --terminate-running-process "$UDID" "$BUNDLE_ID" "${ARGS[@]}"
 
 DATA=$(xcrun simctl get_app_container "$UDID" "$BUNDLE_ID" data)

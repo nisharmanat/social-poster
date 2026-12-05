@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""Makes the evening Reel: a random past Daily Quote card as a 9:16 video with a track from the
-social-audio folder of the gurbaniHome repo.
+"""Makes a Daily Quote card into a 9:16 Reel with a track from the social-audio folder of the
+gurbaniHome repo. Two kinds:
+  reel       the evening Reel: the quote card of a random past day (no date on the card)
+  quotereel  the morning Reel: today's quote card, with its date (the quote is no longer posted as a photo)
 
 Usage:
-  reel.py pick-day <today>                       prints the past India date whose quote goes in the Reel
-  reel.py make <out-dir> <audio-dir> <today>     makes <out-dir>/reel.mp4 and adds "reel" to posts.json
+  reel.py pick-day <today>                              prints the past India date whose quote goes in the evening Reel
+  reel.py make <out-dir> <audio-dir> <today> [kind]     makes <out-dir>/<kind>.mp4 and adds <kind> to posts.json
 
 The day and the track are picked from <today>, so a rerun on the same day makes the same Reel.
 Needs ffmpeg and ffprobe.
@@ -45,11 +47,13 @@ def weight(track: Path) -> int:
     return next((w for key, w in AUDIO_WEIGHTS.items() if key.lower() in track.name.lower()), 1)
 
 
-def pick_track(audio_dir: Path, today: str) -> Path:
+def pick_track(audio_dir: Path, today: str, kind: str = "reel") -> Path:
     tracks = sorted(p for p in audio_dir.iterdir() if p.suffix.lower() in AUDIO_TYPES) if audio_dir.is_dir() else []
     if not tracks:
         sys.exit(f"No audio tracks in {audio_dir}. Add MP3s to the social-audio folder of gurbaniHome.")
-    return rng(today, "track").choices(tracks, weights=[weight(t) for t in tracks])[0]
+    # The evening Reel keeps its old seed; the morning Reel gets its own pick.
+    seed = "track" if kind == "reel" else f"{kind}-track"
+    return rng(today, seed).choices(tracks, weights=[weight(t) for t in tracks])[0]
 
 
 def seconds(track: Path) -> float:
@@ -84,17 +88,18 @@ def make_video(card: Path, track: Path, video: Path) -> float:
     return length
 
 
-def make(out: Path, audio_dir: Path, today: str) -> None:
+def make(out: Path, audio_dir: Path, today: str, kind: str = "reel") -> None:
     posts = json.loads((out / "posts.json").read_text())
     quote = posts.get("quote")
     if not quote:
         sys.exit("No quote card to make the Reel from.")
-    track = pick_track(audio_dir, today)
-    length = make_video(out / quote["images"][0], track, out / "reel.mp4")
-    posts["reel"] = {"video": "reel.mp4", "caption": quote["caption"], "quoteDay": posts["day"],
+    track = pick_track(audio_dir, today, kind)
+    video = f"{kind}.mp4"
+    length = make_video(out / quote["images"][0], track, out / video)
+    posts[kind] = {"video": video, "caption": quote["caption"], "quoteDay": posts["day"],
                      "track": track.name, "seconds": round(length, 1)}
     (out / "posts.json").write_text(json.dumps(posts, ensure_ascii=False, indent=2) + "\n")
-    print(f"Reel: quote of {posts['day']}, {track.name}, {length:.1f} s")
+    print(f"{kind}: quote of {posts['day']}, {track.name}, {length:.1f} s")
 
 
 def main() -> None:
@@ -102,7 +107,7 @@ def main() -> None:
     if cmd == "pick-day":
         print(pick_day(args[0]))
     elif cmd == "make":
-        make(Path(args[0]), Path(args[1]), args[2])
+        make(Path(args[0]), Path(args[1]), args[2], *(args[3:4]))
     else:
         print(__doc__)
         sys.exit(2)

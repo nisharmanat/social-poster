@@ -6,7 +6,8 @@ Usage:
   post.py stage <out-dir> <day-dir> <what>          copy images to post; exit 1 if nothing to post
   post.py post  <out-dir> <day-dir> <base-url> <what>
 
-<what> is quote, hukamnama, all or reel. <day-dir> is the day's folder on the cards branch; what got
+<what> is quote, hukamnama, all or reel. The day's quote goes out as a Reel (quotereel) with the
+dated quote card; it is no longer posted as a photo. reel is the evening Reel of a random past quote. <day-dir> is the day's folder on the cards branch; what got
 posted is recorded there as posted-<kind>.json, so a rerun never posts the same thing twice.
 Needs FB_PAGE_TOKEN, FB_PAGE_ID and IG_USER_ID in the environment.
 REEL_SLOT is the evening (yyyy-MM-dd) the Reel belongs to. A Reel counts as posted only for that
@@ -30,7 +31,10 @@ PLATFORMS = ["instagram", "facebook"]
 
 
 def kinds(what: str) -> list[str]:
-    return ["quote", "hukamnama"] if what == "all" else [what]
+    # The quote is posted only as a Reel now, not as a photo.
+    if what == "all":
+        return ["quotereel", "hukamnama"]
+    return ["quotereel"] if what == "quote" else [what]
 
 
 def marker(day_dir: Path, kind: str) -> dict:
@@ -161,7 +165,7 @@ def cmd_post(out: Path, day_dir: Path, base: str, what: str) -> int:
         post = posts.get(kind)
         if not post or is_done(day_dir, kind):
             continue
-        if kind == "reel":
+        if "video" in post:
             media, what_posted = out / post["video"], f"Reel, {post.get('track')}"
             fns = (("instagram", post_instagram_reel), ("facebook", post_facebook_reel))
         else:

@@ -137,6 +137,14 @@ jobs:
           command -v ffmpeg >/dev/null || brew install ffmpeg
           python3 gurbanihome/reel.py make out app/social-audio "$SLOT"
 
+      - name: Make the morning Reel of today's quote
+        if: steps.done.outputs.skip != 'true' && (steps.decide.outputs.what == 'quote' || steps.decide.outputs.what == 'all')
+        env:
+          DAY: ${{ steps.decide.outputs.day }}
+        run: |
+          command -v ffmpeg >/dev/null || brew install ffmpeg
+          python3 gurbanihome/reel.py make out app/social-audio "$DAY" quotereel
+
       - name: Keep the cards
         if: steps.done.outputs.skip != 'true'
         uses: actions/upload-artifact@v4

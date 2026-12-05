@@ -1,9 +1,7 @@
 name: Card check (temporary)
 on:
-  workflow_dispatch:
-    inputs:
-      app_ref: {description: "gurbaniHome branch", default: feed-cards}
-      huk_days: {description: "Extra Hukamnama days", default: ""}
+  push:
+    branches: [card-check]
 permissions:
   contents: write
 concurrency:
@@ -18,11 +16,11 @@ jobs:
         with:
           repository: nisharmanat/gurbaniHome
           token: ${{ secrets.GURBANIHOME_REPO_TOKEN }}
-          ref: ${{ inputs.app_ref }}
+          ref: feed-cards
           path: app
       - name: Render
         env:
-          HUK_DAYS: ${{ inputs.huk_days }}
+          HUK_DAYS: "2026-11-20 2026-10-15 2026-09-02"
         run: |
           today=$(TZ=Asia/Kolkata date +%F)
           mkdir -p preview

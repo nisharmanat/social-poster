@@ -9,6 +9,9 @@ Usage:
 <what> is quote, hukamnama, all or reel. <day-dir> is the day's folder on the cards branch; what got
 posted is recorded there as posted-<kind>.json, so a rerun never posts the same thing twice.
 Needs FB_PAGE_TOKEN, FB_PAGE_ID and IG_USER_ID in the environment.
+REEL_SLOT is the evening (yyyy-MM-dd) the Reel belongs to. A Reel counts as posted only for that
+evening, so a late run that posts the previous evening's Reel after midnight doesn't stop the
+new day's Reel.
 """
 import json
 import os
@@ -32,7 +35,11 @@ def kinds(what: str) -> list[str]:
 
 def marker(day_dir: Path, kind: str) -> dict:
     f = day_dir / f"posted-{kind}.json"
-    return json.loads(f.read_text()) if f.exists() else {}
+    record = json.loads(f.read_text()) if f.exists() else {}
+    slot = os.environ.get("REEL_SLOT")
+    if kind == "reel" and slot and record.get("slot") != slot:
+        record = {"slot": slot}  # a Reel posted for another evening doesn't count
+    return record
 
 
 def is_done(day_dir: Path, kind: str) -> bool:

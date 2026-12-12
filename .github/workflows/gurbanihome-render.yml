@@ -1,19 +1,20 @@
 name: Gurbani Home - make cards and post
 
 on:
-  schedule:
-    # Hukamnama: tries from 03:15 IST until it's posted (SGPC publishes around 3 to 3:30 AM IST).
-    # Runs after it's posted stop early. GitHub can start scheduled runs some minutes late.
-    - cron: "45 21 * * *"  # 03:15 IST
-    - cron: "15 22 * * *"  # 03:45 IST
-    - cron: "45 22 * * *"  # 04:15 IST
-    - cron: "30 23 * * *"  # 05:00 IST
-    - cron: "15 0 * * *"   # 05:45 IST
-    # Daily quote
-    - cron: "30 0 * * *"   # 06:00 IST
-    # Evening Reel of a random past quote, with a second try in case GitHub skips the first
-    - cron: "30 12 * * *"  # 18:00 IST
-    - cron: "0 13 * * *"   # 18:30 IST
+  # Automatic posting paused 12 Dec 2026. Uncomment the schedule below to turn it back on.
+#  schedule:
+#    # Hukamnama: tries from 03:15 IST until it's posted (SGPC publishes around 3 to 3:30 AM IST).
+#    # Runs after it's posted stop early. GitHub can start scheduled runs some minutes late.
+#    - cron: "45 21 * * *"  # 03:15 IST
+#    - cron: "15 22 * * *"  # 03:45 IST
+#    - cron: "45 22 * * *"  # 04:15 IST
+#    - cron: "30 23 * * *"  # 05:00 IST
+#    - cron: "15 0 * * *"   # 05:45 IST
+#    # Daily quote
+#    - cron: "30 0 * * *"   # 06:00 IST
+#    # Evening Reel of a random past quote, with a second try in case GitHub skips the first
+#    - cron: "30 12 * * *"  # 18:00 IST
+#    - cron: "0 13 * * *"   # 18:30 IST
   workflow_dispatch:
     inputs:
       what:

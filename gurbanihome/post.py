@@ -117,12 +117,28 @@ def post_facebook(urls: list[str], caption: str) -> str:
     return call(f"{page}/feed", params)["id"]
 
 
+REEL_TRIES = 3
+REEL_RETRY_WAIT = 60  # seconds
+
+
 def post_instagram_reel(video: Path, caption: str) -> str:
+    # Instagram sometimes rejects a good video upload ("ProcessingFailedError") and takes the same
+    # file fine a little later, so the upload is tried again with a fresh container. Only the upload
+    # is retried, never the publish, so a Reel can't go out twice.
     ig = os.environ["IG_USER_ID"]
-    r = call(f"{ig}/media", {"media_type": "REELS", "upload_type": "resumable", "caption": caption,
-                             "share_to_feed": "true", "thumb_offset": "2000"})
-    upload_video(r.get("uri") or f"{RUPLOAD}/ig-api-upload/{API_VERSION}/{r['id']}", video)
-    wait_ready(r["id"], tries=150)  # videos take longer to process
+    for attempt in range(1, REEL_TRIES + 1):
+        try:
+            r = call(f"{ig}/media", {"media_type": "REELS", "upload_type": "resumable", "caption": caption,
+                                     "share_to_feed": "true", "thumb_offset": "2000"})
+            upload_video(r.get("uri") or f"{RUPLOAD}/ig-api-upload/{API_VERSION}/{r['id']}", video)
+            wait_ready(r["id"], tries=150)  # videos take longer to process
+            break
+        except RuntimeError as e:
+            if attempt == REEL_TRIES:
+                raise
+            print(f"instagram Reel upload try {attempt} failed ({e}); trying again in {REEL_RETRY_WAIT} s",
+                  file=sys.stderr)
+            time.sleep(REEL_RETRY_WAIT)
     return call(f"{ig}/media_publish", {"creation_id": r["id"]})["id"]
 
 

@@ -17,7 +17,7 @@ then posts them to Instagram and the Gurbani Home Facebook Page.
 
 ### When it runs
 
-- Hukamnama: first try at 03:30 IST; if it isn't posted, the next try starts 2 minutes after the last one ends, up to 5 tries
+- Hukamnama: tries at 03:15, 03:45, 04:15, 05:00 and 05:45 IST until it's posted
 - Daily quote, as a Reel with music: 06:00 IST
 - Reel: 18:00 IST, with a second try at 18:30 IST. GitHub sometimes starts scheduled runs hours late; a Reel run that starts after midnight still counts as the previous evening's, so the new day's Reel still goes out.
 - By hand from the Actions tab: makes the cards; tick "Also post" to post them too. Choose `reel` without "Also post" to make a Reel you can download from the run's `gurbanihome-cards` artifact and check first.

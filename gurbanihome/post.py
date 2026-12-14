@@ -118,7 +118,7 @@ def post_facebook(urls: list[str], caption: str) -> str:
 
 
 REEL_TRIES = 3
-REEL_RETRY_WAIT = 60  # seconds
+REEL_RETRY_WAIT = 300  # seconds (5 minutes)
 
 
 def post_instagram_reel(video: Path, caption: str) -> str:

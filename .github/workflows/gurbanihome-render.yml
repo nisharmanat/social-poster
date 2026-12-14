@@ -42,7 +42,7 @@ jobs:
     # Scheduled runs only happen once the POSTING_ENABLED variable is set to true.
     if: github.event_name != 'schedule' || vars.POSTING_ENABLED == 'true'
     runs-on: macos-15
-    timeout-minutes: 30
+    timeout-minutes: 45  # room for the 5-minute Instagram Reel retries
     env:
       FB_PAGE_TOKEN: ${{ secrets.FB_PAGE_TOKEN }}
       FB_PAGE_ID: ${{ secrets.FB_PAGE_ID }}

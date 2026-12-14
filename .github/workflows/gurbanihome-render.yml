@@ -9,8 +9,9 @@ on:
     - cron: "45 22 * * *"  # 04:15 IST
     - cron: "30 23 * * *"  # 05:00 IST
     - cron: "15 0 * * *"   # 05:45 IST
-    # Daily quote
+    # Daily quote Reel, with a second try in case GitHub skips the first
     - cron: "30 0 * * *"   # 06:00 IST
+    - cron: "0 1 * * *"    # 06:30 IST
     # Evening Reel of a random past quote, with a second try in case GitHub skips the first
     - cron: "30 12 * * *"  # 18:00 IST
     - cron: "0 13 * * *"   # 18:30 IST
@@ -61,7 +62,7 @@ jobs:
         run: |
           if [ "$EVENT" = schedule ]; then
             case "$SCHEDULE" in
-              "30 0 * * *") what=quote ;;
+              "30 0 * * *"|"0 1 * * *") what=quote ;;
               "30 12 * * *"|"0 13 * * *") what=reel ;;
               *) what=hukamnama ;;
             esac

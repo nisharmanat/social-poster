@@ -2,13 +2,10 @@ name: Gurbani Home - make cards and post
 
 on:
   schedule:
-    # Hukamnama: tries from 03:15 IST until it's posted (SGPC publishes around 3 to 3:30 AM IST).
-    # Runs after it's posted stop early. GitHub can start scheduled runs some minutes late.
-    - cron: "45 21 * * *"  # 03:15 IST
-    - cron: "15 22 * * *"  # 03:45 IST
-    - cron: "45 22 * * *"  # 04:15 IST
-    - cron: "30 23 * * *"  # 05:00 IST
-    - cron: "15 0 * * *"   # 05:45 IST
+    # Hukamnama: first try at 03:30 IST (SGPC publishes around 3 to 3:30 AM IST). If it isn't
+    # posted, the retry-hukamnama job waits 2 minutes and starts the next try, up to 5 tries.
+    # GitHub can start scheduled runs late; the retries start right away.
+    - cron: "0 22 * * *"   # 03:30 IST
     # Daily quote
     - cron: "30 0 * * *"   # 06:00 IST
     # Evening Reel of a random past quote, with a second try in case GitHub skips the first
@@ -29,13 +26,13 @@ on:
         description: "Also post to Instagram and Facebook"
         type: boolean
         default: false
+      attempt:
+        description: "Hukamnama try number (set by the automatic retries)"
+        type: number
+        default: 1
 
 permissions:
   contents: write
-
-concurrency:
-  group: gurbanihome
-  cancel-in-progress: false
 
 jobs:
   run:
@@ -43,6 +40,13 @@ jobs:
     if: github.event_name != 'schedule' || vars.POSTING_ENABLED == 'true'
     runs-on: macos-15
     timeout-minutes: 45  # room for the 5-minute Instagram Reel retries
+    # One run at a time. Set on this job only, so the retry job's 2-minute wait doesn't hold it.
+    concurrency:
+      group: gurbanihome
+      cancel-in-progress: false
+    outputs:
+      day: ${{ steps.decide.outputs.day }}
+      posted: ${{ steps.result.outputs.posted }}
     env:
       FB_PAGE_TOKEN: ${{ secrets.FB_PAGE_TOKEN }}
       FB_PAGE_ID: ${{ secrets.FB_PAGE_ID }}
@@ -183,3 +187,48 @@ jobs:
           WHAT: ${{ steps.decide.outputs.what }}
           REEL_SLOT: ${{ steps.decide.outputs.slot }}
         run: gurbanihome/cards.sh save "Posted $WHAT for $DAY" > /dev/null
+
+      - name: Check if it's posted
+        id: result
+        if: always() && steps.decide.outputs.post == 'true'
+        env:
+          DAY: ${{ steps.decide.outputs.day }}
+          WHAT: ${{ steps.decide.outputs.what }}
+          REEL_SLOT: ${{ steps.decide.outputs.slot }}
+          SKIP: ${{ steps.done.outputs.skip }}
+        run: |
+          if [ "$SKIP" = true ] || python3 gurbanihome/post.py done "cards-branch/$DAY" "$WHAT"; then
+            echo "posted=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "posted=false" >> "$GITHUB_OUTPUT"
+            echo "Not posted everywhere yet."
+          fi
+
+  retry-hukamnama:
+    # If the Hukamnama didn't get posted (SGPC hadn't published it yet, or posting failed),
+    # wait 2 minutes and start the next try. 5 tries in all.
+    needs: run
+    if: >-
+      ${{ !cancelled()
+      && (github.event_name != 'schedule' || vars.POSTING_ENABLED == 'true')
+      && (github.event.schedule == '0 22 * * *'
+          || (github.event_name == 'workflow_dispatch' && inputs.what == 'hukamnama' && inputs.post))
+      && needs.run.outputs.posted != 'true'
+      && (inputs.attempt || 1) < 5 }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: write
+    steps:
+      - name: Wait 2 minutes, then try again
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          DAY: ${{ needs.run.outputs.day }}
+          TRY: ${{ inputs.attempt || 1 }}
+        run: |
+          next=$((TRY + 1))
+          echo "Hukamnama not posted on try $TRY of 5. Starting try $next in 2 minutes."
+          sleep 120
+          gh workflow run gurbanihome-render.yml --repo "$REPO" --ref main \
+            -f what=hukamnama -f post=true -f day="$DAY" -f attempt="$next"

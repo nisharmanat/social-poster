@@ -9,18 +9,16 @@ on:
     - cron: "45 22 * * *"  # 04:15 IST
     - cron: "30 23 * * *"  # 05:00 IST
     - cron: "15 0 * * *"   # 05:45 IST
-    # Daily quote Reel, with a second try in case GitHub skips the first
+    # Daily quote Reel, with a second try in case GitHub skips the first. The same two times also
+    # save the image of a random past quote (no date, no music) to quote-images/, for posting by hand.
     - cron: "30 0 * * *"   # 06:00 IST
     - cron: "0 1 * * *"    # 06:30 IST
-    # Evening Reel of a random past quote, with a second try in case GitHub skips the first
-    - cron: "30 12 * * *"  # 18:00 IST
-    - cron: "0 13 * * *"   # 18:30 IST
   workflow_dispatch:
     inputs:
       what:
         description: "Which cards"
         type: choice
-        options: [all, quote, hukamnama, reel]
+        options: [all, quote, hukamnama, reel, image]
         default: all
       day:
         description: "India date, yyyy-MM-dd (blank for today)"
@@ -41,7 +39,7 @@ concurrency:
 jobs:
   run:
     # Scheduled runs only happen once the POSTING_ENABLED variable is set to true.
-    if: github.event_name != 'schedule' || vars.POSTING_ENABLED == 'true'
+    if: (github.event_name != 'schedule' || vars.POSTING_ENABLED == 'true') && inputs.what != 'image'
     runs-on: macos-15
     timeout-minutes: 45  # room for the 5-minute Instagram Reel retries
     env:
@@ -63,7 +61,6 @@ jobs:
           if [ "$EVENT" = schedule ]; then
             case "$SCHEDULE" in
               "30 0 * * *"|"0 1 * * *") what=quote ;;
-              "30 12 * * *"|"0 13 * * *") what=reel ;;
               *) what=hukamnama ;;
             esac
             post=true; day=""
@@ -184,3 +181,69 @@ jobs:
           WHAT: ${{ steps.decide.outputs.what }}
           REEL_SLOT: ${{ steps.decide.outputs.slot }}
         run: gurbanihome/cards.sh save "Posted $WHAT for $DAY" > /dev/null
+
+  quote-image:
+    # The image of a random past quote (no date, no music), saved to the quote-images folder on
+    # main for posting by hand. Runs alongside the daily quote at 06:00 IST, with a second try at
+    # 06:30 IST that does nothing if the day's image is already saved. Nothing is posted.
+    if: >-
+      ${{ (github.event_name == 'schedule' && vars.POSTING_ENABLED == 'true'
+           && (github.event.schedule == '30 0 * * *' || github.event.schedule == '0 1 * * *'))
+          || (github.event_name == 'workflow_dispatch' && inputs.what == 'image') }}
+    runs-on: macos-15
+    timeout-minutes: 30
+    concurrency:
+      group: gurbanihome-image
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check if today's image is already saved
+        id: check
+        run: |
+          today=$(TZ=Asia/Kolkata date +%F)
+          echo "today=$today" >> "$GITHUB_OUTPUT"
+          git fetch -q --depth=1 origin +refs/heads/main:refs/remotes/origin/main
+          if git ls-tree --name-only origin/main quote-images/ | grep -q "^quote-images/${today}_"; then
+            echo "Image for $today is already saved, nothing to do."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            past=$(python3 gurbanihome/reel.py pick-day "$today")
+            echo "past=$past" >> "$GITHUB_OUTPUT"
+            echo "Image for $today: quote of $past"
+          fi
+
+      - name: Get the Gurbani Home app code
+        if: steps.check.outputs.skip != 'true'
+        uses: actions/checkout@v4
+        with:
+          repository: nisharmanat/gurbaniHome
+          token: ${{ secrets.GURBANIHOME_REPO_TOKEN }}
+          path: app
+
+      - name: Make the card
+        if: steps.check.outputs.skip != 'true'
+        env:
+          PAST: ${{ steps.check.outputs.past }}
+        run: gurbanihome/render.sh app out quote "$PAST" nodate
+
+      - name: Save it to the quote-images folder
+        if: steps.check.outputs.skip != 'true'
+        env:
+          TODAY: ${{ steps.check.outputs.today }}
+        run: |
+          file=$(python3 -c 'import json; print(json.load(open("out/manifest.json"))["quote"]["file"])')
+          name="quote-images/${TODAY}_$(TZ=Asia/Kolkata date +%H%M)_IST.${file##*.}"
+          for try in 1 2 3; do
+            git fetch -q --depth=1 origin +refs/heads/main:refs/remotes/origin/main
+            git checkout -q -B save origin/main
+            mkdir -p quote-images
+            cp "out/$file" "$name"
+            git add "$name"
+            git -c user.name="github-actions[bot]" \
+              -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+              commit -q -m "Quote image for $TODAY"
+            if git push -q origin HEAD:main; then echo "Saved $name"; exit 0; fi
+            sleep 5
+          done
+          echo "Couldn't save $name to main"; exit 1

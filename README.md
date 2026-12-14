@@ -19,7 +19,7 @@ then posts them to Instagram and the Gurbani Home Facebook Page.
 
 - Hukamnama: tries at 03:15, 03:45, 04:15, 05:00 and 05:45 IST until it's posted
 - Daily quote, as a Reel with music: 06:00 IST, with a second try at 06:30 IST
-- Reel: 18:00 IST, with a second try at 18:30 IST. GitHub sometimes starts scheduled runs hours late; a Reel run that starts after midnight still counts as the previous evening's, so the new day's Reel still goes out.
+- Quote image: at 06:00 IST (second try 06:30 IST), the card of a random past quote, with no date and no music, is saved to the `quote-images` folder on main as `<India date>_<HHMM>_IST.jpg`, for posting by hand. Nothing is posted. (The evening Reel is no longer scheduled; it can still be run by hand.)
 - By hand from the Actions tab: makes the cards; tick "Also post" to post them too. Choose `reel` without "Also post" to make a Reel you can download from the run's `gurbanihome-cards` artifact and check first.
 
 Scheduled runs stay off until the `POSTING_ENABLED` variable is `true`

@@ -5,14 +5,21 @@ gurbaniHome repo. Two kinds:
   quotereel  the morning Reel: today's quote card, with its date (the quote is no longer posted as a photo)
 
 Usage:
-  reel.py pick-day <today>                              prints the past India date whose quote goes in the evening Reel
+  reel.py pick-day <today> [random]                     prints a past India date for a random past quote;
+                                                        with "random" a new one on every run, else fixed by <today>
+  reel.py pick-background <CardBackground.swift> <used-file>
+                                                        prints a background id for a random quote card: each
+                                                        background once before any repeats (see used-file)
+  reel.py record-background <CardBackground.swift> <used-file> <id>
+                                                        adds <id> to used-file, starting a new round when all are used
   reel.py make <out-dir> <audio-dir> <today> [kind]     makes <out-dir>/<kind>.mp4 and adds <kind> to posts.json
 
-The day and the track are picked from <today>, so a rerun on the same day makes the same Reel.
+The track is picked from <today>, so a rerun on the same day uses the same track.
 Needs ffmpeg and ffprobe.
 """
 import json
 import random
+import re
 import subprocess
 import sys
 from datetime import date, timedelta
@@ -38,9 +45,42 @@ def rng(today: str, what: str) -> random.Random:
     return random.Random(f"{today}-{what}")
 
 
-def pick_day(today: str) -> str:
-    back = rng(today, "day").randint(1, MAX_DAYS_BACK)
+def pick_day(today: str, fresh: bool = False) -> str:
+    r = random.SystemRandom() if fresh else rng(today, "day")
+    back = r.randint(1, MAX_DAYS_BACK)
     return (date.fromisoformat(today) - timedelta(days=back)).isoformat()
+
+
+def background_ids(swift_file: Path) -> list[str]:
+    """The ids of the app's backgrounds, read from CardBackground.swift, so new ones count too."""
+    ids = re.findall(r'\.init\(id:\s*"([^"]+)"', swift_file.read_text())
+    if not ids:
+        sys.exit(f"No backgrounds found in {swift_file}")
+    return ids
+
+
+def used_backgrounds(used_file: Path, ids: list[str]) -> list[str]:
+    lines = used_file.read_text().split() if used_file.exists() else []
+    return [x for x in lines if x in ids]
+
+
+def pick_background(swift_file: Path, used_file: Path) -> str:
+    """A background not used yet in this round; when all are used, any but the last one."""
+    ids = background_ids(swift_file)
+    used = used_backgrounds(used_file, ids)
+    left = [x for x in ids if x not in used]
+    if not left:
+        left = [x for x in ids if not used or x != used[-1]] or ids
+    return random.SystemRandom().choice(left)
+
+
+def record_background(swift_file: Path, used_file: Path, bg: str) -> None:
+    ids = background_ids(swift_file)
+    used = used_backgrounds(used_file, ids)
+    if set(ids) <= set(used):
+        used = []  # every background has had its turn: start a new round
+    used.append(bg)
+    used_file.write_text("\n".join(used) + "\n")
 
 
 def weight(track: Path) -> int:
@@ -105,7 +145,11 @@ def make(out: Path, audio_dir: Path, today: str, kind: str = "reel") -> None:
 def main() -> None:
     cmd, *args = sys.argv[1:]
     if cmd == "pick-day":
-        print(pick_day(args[0]))
+        print(pick_day(args[0], args[1:2] == ["random"]))
+    elif cmd == "pick-background":
+        print(pick_background(Path(args[0]), Path(args[1])))
+    elif cmd == "record-background":
+        record_background(Path(args[0]), Path(args[1]), args[2])
     elif cmd == "make":
         make(Path(args[0]), Path(args[1]), args[2], *(args[3:4]))
     else:

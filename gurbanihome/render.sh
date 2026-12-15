@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds the Gurbani Home app for the iPhone simulator, runs its hidden render mode and
-# copies the cards out. Usage: gurbanihome/render.sh <path-to-gurbaniHome-checkout> <out-dir> [all|quote|hukamnama] [yyyy-MM-dd] [nodate]
+# copies the cards out. Usage: gurbanihome/render.sh <path-to-gurbaniHome-checkout> <out-dir> [all|quote|hukamnama] [yyyy-MM-dd] [nodate] [background-id]
 set -euo pipefail
 
 APP_REPO="$1"
@@ -8,6 +8,7 @@ OUT="$2"
 WHAT="${3:-all}"
 DAY="${4:-}"
 NO_DATE="${5:-}"
+BACKGROUND="${6:-}"
 BUNDLE_ID="com.singh.GurbaniHome"
 BUILD="$PWD/build/gurbanihome"
 
@@ -32,6 +33,7 @@ xcrun simctl install "$UDID" "$APP"
 ARGS=(-renderCards "$WHAT")
 [ -n "$DAY" ] && ARGS+=(-renderDate "$DAY")
 [ "$NO_DATE" = nodate ] && ARGS+=(-renderNoDate)
+[ -n "$BACKGROUND" ] && ARGS+=(-renderBackground "$BACKGROUND")
 xcrun simctl launch --terminate-running-process "$UDID" "$BUNDLE_ID" "${ARGS[@]}"
 
 DATA=$(xcrun simctl get_app_container "$UDID" "$BUNDLE_ID" data)

@@ -76,10 +76,10 @@ jobs:
           if [ "$EVENT" = schedule ] && [ "$what" = reel ] && [ "$(TZ=Asia/Kolkata date +%H)" -lt 12 ]; then
             slot=$(TZ=Asia/Kolkata date -v-1d +%F 2>/dev/null || TZ=Asia/Kolkata date -d yesterday +%F)
           fi
-          # The Reel uses the quote card of a random past day.
+          # The Reel uses the quote card of a random past day, a new one on every run.
           # Its card has no date, since the quote isn't today's.
           if [ "$what" = reel ]; then
-            render_what=quote; render_day=$(python3 gurbanihome/reel.py pick-day "$slot"); render_date=nodate
+            render_what=quote; render_day=$(python3 gurbanihome/reel.py pick-day "$slot" random); render_date=nodate
           else
             render_what=$what; render_day=$day; render_date=""
           fi
@@ -121,7 +121,14 @@ jobs:
           DAY: ${{ steps.decide.outputs.render_day }}
           WHAT: ${{ steps.decide.outputs.render_what }}
           DATE: ${{ steps.decide.outputs.render_date }}
-        run: gurbanihome/render.sh app out "$WHAT" "$DAY" "$DATE"
+        run: |
+          # The Reel's random past quote gets a background of its own, not the one of its day.
+          bg=""
+          if [ "$DATE" = nodate ]; then
+            bg=$(python3 gurbanihome/reel.py pick-background app/GurbaniHome/Models/CardBackground.swift gurbanihome/image-backgrounds-used.txt)
+            echo "Background $bg"
+          fi
+          gurbanihome/render.sh app out "$WHAT" "$DAY" "$DATE" "$bg"
 
       - name: Plan the posts (images and captions)
         if: steps.done.outputs.skip != 'true'
@@ -186,6 +193,8 @@ jobs:
     # The image of a random past quote (no date, no music), saved to the quote-images folder on
     # main for posting by hand. Runs alongside the daily quote at 06:00 IST, with a second try at
     # 06:30 IST that does nothing if the day's image is already saved. Nothing is posted.
+    # Every run picks a new quote and a new background; each background is used once before any
+    # repeats (gurbanihome/image-backgrounds-used.txt). Started by hand, it always makes a new image.
     if: >-
       ${{ (github.event_name == 'schedule' && vars.POSTING_ENABLED == 'true'
            && (github.event.schedule == '30 0 * * *' || github.event.schedule == '0 1 * * *'))
@@ -200,15 +209,17 @@ jobs:
 
       - name: Check if today's image is already saved
         id: check
+        env:
+          EVENT: ${{ github.event_name }}
         run: |
           today=$(TZ=Asia/Kolkata date +%F)
           echo "today=$today" >> "$GITHUB_OUTPUT"
           git fetch -q --depth=1 origin +refs/heads/main:refs/remotes/origin/main
-          if git ls-tree --name-only origin/main quote-images/ | grep -q "^quote-images/${today}_"; then
+          if [ "$EVENT" = schedule ] && git ls-tree --name-only origin/main quote-images/ | grep -q "^quote-images/${today}_"; then
             echo "Image for $today is already saved, nothing to do."
             echo "skip=true" >> "$GITHUB_OUTPUT"
           else
-            past=$(python3 gurbanihome/reel.py pick-day "$today")
+            past=$(python3 gurbanihome/reel.py pick-day "$today" random)
             echo "past=$past" >> "$GITHUB_OUTPUT"
             echo "Image for $today: quote of $past"
           fi
@@ -222,24 +233,34 @@ jobs:
           path: app
 
       - name: Make the card
+        id: card
         if: steps.check.outputs.skip != 'true'
         env:
           PAST: ${{ steps.check.outputs.past }}
-        run: gurbanihome/render.sh app out quote "$PAST" nodate
+        run: |
+          git show origin/main:gurbanihome/image-backgrounds-used.txt > used.txt 2>/dev/null || : > used.txt
+          bg=$(python3 gurbanihome/reel.py pick-background app/GurbaniHome/Models/CardBackground.swift used.txt)
+          echo "Background $bg"
+          echo "bg=$bg" >> "$GITHUB_OUTPUT"
+          gurbanihome/render.sh app out quote "$PAST" nodate "$bg"
 
       - name: Save it to the quote-images folder
         if: steps.check.outputs.skip != 'true'
         env:
           TODAY: ${{ steps.check.outputs.today }}
+          BG: ${{ steps.card.outputs.bg }}
         run: |
           file=$(python3 -c 'import json; print(json.load(open("out/manifest.json"))["quote"]["file"])')
           name="quote-images/${TODAY}_$(TZ=Asia/Kolkata date +%H%M)_IST.${file##*.}"
+          cp gurbanihome/reel.py reel-tool.py
           for try in 1 2 3; do
             git fetch -q --depth=1 origin +refs/heads/main:refs/remotes/origin/main
             git checkout -q -B save origin/main
             mkdir -p quote-images
             cp "out/$file" "$name"
-            git add "$name"
+            python3 reel-tool.py record-background app/GurbaniHome/Models/CardBackground.swift \
+              gurbanihome/image-backgrounds-used.txt "$BG"
+            git add "$name" gurbanihome/image-backgrounds-used.txt
             git -c user.name="github-actions[bot]" \
               -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
               commit -q -m "Quote image for $TODAY"

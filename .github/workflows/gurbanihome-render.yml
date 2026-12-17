@@ -18,7 +18,7 @@ on:
       what:
         description: "Which cards"
         type: choice
-        options: [all, quote, hukamnama, reel, image]
+        options: [all, "daily quote", hukamnama, reel, image]
         default: all
       day:
         description: "India date, yyyy-MM-dd (blank for today)"
@@ -66,6 +66,7 @@ jobs:
             post=true; day=""
           else
             what="$IN_WHAT"; post="$IN_POST"; day="$IN_DAY"
+            [ "$what" != "daily quote" ] || what=quote  # shown as "daily quote" in the menu
           fi
           [ -n "$day" ] || day=$(TZ=Asia/Kolkata date +%F)
           [[ "$day" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || { echo "Day must be yyyy-MM-dd"; exit 1; }

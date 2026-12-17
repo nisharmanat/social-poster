@@ -28,6 +28,11 @@ API_VERSION = "v21.0"
 GRAPH = f"https://graph.facebook.com/{API_VERSION}"
 RUPLOAD = "https://rupload.facebook.com"
 PLATFORMS = ["instagram", "facebook"]
+# Added to the Facebook captions of the daily quote and the Hukamnama only; Instagram
+# captions don't make links tappable.
+APP_STORE_URL = "https://apps.apple.com/us/app/gurbani-home/id6838541658"
+FACEBOOK_APP_LINE = f"Download the Gurbani Home app on the App Store: {APP_STORE_URL}"
+FACEBOOK_LINK_KINDS = {"quotereel", "hukamnama"}
 
 
 def kinds(what: str) -> list[str]:
@@ -193,7 +198,10 @@ def cmd_post(out: Path, day_dir: Path, base: str, what: str) -> int:
             if platform in record:
                 continue
             try:
-                record[platform] = fn(media, post["caption"])
+                caption = post["caption"]
+                if platform == "facebook" and kind in FACEBOOK_LINK_KINDS:
+                    caption = f"{caption}\n\n{FACEBOOK_APP_LINE}"
+                record[platform] = fn(media, caption)
                 print(f"{kind}: posted to {platform} ({what_posted})")
             except Exception as e:  # keep going so the other platform still gets the post
                 failed = True

@@ -14,13 +14,15 @@ then posts them to Instagram and the Gurbani Home Facebook Page.
 - `gurbanihome/post.py`: posts to Instagram and the Facebook Page, and records what was posted in `posted-quotereel.json` / `posted-hukamnama.json` / `posted-reel.json` on the cards branch, so nothing is posted twice
 - `gurbanihome/reel.py`: makes the two Reels. The morning Reel is today's dated quote card (the quote is no longer posted as a photo). The evening Reel is the quote card of a random past day (up to a year back), with no date. Each is a 1080 x 1920 video, up to 30 seconds, with a track from the `social-audio` folder of the private gurbaniHome repo. Tracks with `149327` in the name are picked five times as often (`AUDIO_WEIGHTS`). The Reel video is uploaded straight to Meta, so the music never goes on the public cards branch.
 - `.github/workflows/gurbanihome-render.yml`: the job
+- `.github/workflows/gurbanihome-own-quote.yml` and `gurbanihome/own_quote.py`: "create your own quote"
 
 ### When it runs
 
 - Hukamnama: tries at 03:15, 03:45, 04:15, 05:00 and 05:45 IST until it's posted
 - Daily quote, as a Reel with music: 06:00 IST, with a second try at 06:30 IST
 - Quote image: at 06:00 IST (second try 06:30 IST), the card of a random past quote, with no date and no music, is saved to the `quote-images` folder on main as `<India date>_<HHMM>_IST.jpg`, for posting by hand. Nothing is posted. (The evening Reel is no longer scheduled; it can still be run by hand.)
-- By hand from the Actions tab (menu: "daily quote and hukamnama", "daily quote", "hukamnama", "random quote" = random past quote Reel, "random image" = saved image only, "create your own quote" = type in a quote, its Punjabi and English meanings and details, and get its card saved to quote-images as `..._own.jpg`, never posted): makes the cards; tick "Also post" to post them too. Choose "random quote" (the Reel) without "Also post" to make a Reel you can download from the run's `gurbanihome-cards` artifact and check first.
+- By hand from the Actions tab (menu: "daily quote and hukamnama", "daily quote", "hukamnama", "random quote" = random past quote Reel, "random image" = saved image only)
+- Your own quote: the separate "Gurbani Home - create your own quote" workflow asks for the Gurbani line, its Punjabi and English meanings and details (the last three optional), makes the card with the app's design and saves it to `quote-images` as `<India date>_<HHMM>_IST_own.jpg`. Nothing is posted.: makes the cards; tick "Also post" to post them too. Choose "random quote" (the Reel) without "Also post" to make a Reel you can download from the run's `gurbanihome-cards` artifact and check first.
 
 Scheduled runs stay off until the `POSTING_ENABLED` variable is `true`
 (Settings, Secrets and variables, Actions, Variables).

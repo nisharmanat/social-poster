@@ -1,0 +1,102 @@
+name: Gurbani Home - create your own quote
+
+# Makes a quote card from a quote typed in by hand, with the app's own card design, fonts and
+# a background in the same rotation as the random image. No date, no music, nothing posted.
+# The card is saved to the quote-images folder on main as <India date>_<HHMM>_IST_own.jpg
+# and kept as the run's gurbanihome-own-quote download.
+
+on:
+  workflow_dispatch:
+    inputs:
+      quote:
+        description: "Gurbani line in Gurmukhi (needed)"
+        required: true
+      punjabi:
+        description: "Punjabi meaning (optional, one line)"
+        required: false
+        default: ""
+      english:
+        description: "English meaning (optional, one line)"
+        required: false
+        default: ""
+      details:
+        description: "Details, e.g. Guru Nanak Dev Ji · Raag Aasaa · Ang 9 (optional)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+concurrency:
+  group: gurbanihome-image
+  cancel-in-progress: false
+
+jobs:
+  own-quote:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read the quote
+        id: quote
+        env:
+          OWN_QUOTE: ${{ inputs.quote }}
+          OWN_PUNJABI: ${{ inputs.punjabi }}
+          OWN_ENGLISH: ${{ inputs.english }}
+          OWN_DETAILS: ${{ inputs.details }}
+        run: |
+          custom=$(python3 -I gurbanihome/own_quote.py)
+          echo "custom=$custom" >> "$GITHUB_OUTPUT"
+          echo "today=$(TZ=Asia/Kolkata date +%F)" >> "$GITHUB_OUTPUT"
+
+      - name: Get the Gurbani Home app code
+        uses: actions/checkout@v4
+        with:
+          repository: nisharmanat/gurbaniHome
+          token: ${{ secrets.GURBANIHOME_REPO_TOKEN }}
+          path: app
+
+      - name: Make the card
+        id: card
+        env:
+          RENDER_CUSTOM_QUOTE: ${{ steps.quote.outputs.custom }}
+          TODAY: ${{ steps.quote.outputs.today }}
+        run: |
+          git fetch -q --depth=1 origin +refs/heads/main:refs/remotes/origin/main
+          git show origin/main:gurbanihome/image-backgrounds-used.txt > used.txt 2>/dev/null || : > used.txt
+          bg=$(python3 gurbanihome/reel.py pick-background app/GurbaniHome/Models/CardBackground.swift used.txt)
+          echo "Background $bg"
+          echo "bg=$bg" >> "$GITHUB_OUTPUT"
+          gurbanihome/render.sh app out quote "$TODAY" nodate "$bg"
+
+      - name: Keep the card
+        uses: actions/upload-artifact@v4
+        with:
+          name: gurbanihome-own-quote
+          path: out/*.jpg
+          retention-days: 7
+
+      - name: Save it to the quote-images folder
+        env:
+          TODAY: ${{ steps.quote.outputs.today }}
+          BG: ${{ steps.card.outputs.bg }}
+        run: |
+          file=$(python3 -c 'import json; print(json.load(open("out/manifest.json"))["quote"]["file"])')
+          name="quote-images/${TODAY}_$(TZ=Asia/Kolkata date +%H%M)_IST_own.${file##*.}"
+          cp gurbanihome/reel.py reel-tool.py
+          for try in 1 2 3; do
+            git fetch -q --depth=1 origin +refs/heads/main:refs/remotes/origin/main
+            git checkout -q -B save origin/main
+            mkdir -p quote-images
+            cp "out/$file" "$name"
+            python3 reel-tool.py record-background app/GurbaniHome/Models/CardBackground.swift \
+              gurbanihome/image-backgrounds-used.txt "$BG"
+            git add "$name" gurbanihome/image-backgrounds-used.txt
+            git -c user.name="github-actions[bot]" \
+              -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+              commit -q -m "Own quote image for $TODAY"
+            if git push -q origin HEAD:main; then echo "Saved $name"; exit 0; fi
+            sleep 5
+          done
+          echo "Couldn't save $name to main"; exit 1

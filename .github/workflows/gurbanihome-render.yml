@@ -18,7 +18,7 @@ on:
       what:
         description: "Which cards"
         type: choice
-        options: ["daily quote and hukamnama", "daily quote", hukamnama, "random quote", "random image"]
+        options: ["daily quote and hukamnama", "daily quote", hukamnama, "random quote", "random image", "create your own quote"]
         default: "daily quote and hukamnama"
       day:
         description: "India date, yyyy-MM-dd (blank for today)"
@@ -28,6 +28,22 @@ on:
         description: "Also post to Instagram and Facebook"
         type: boolean
         default: false
+      own_quote:
+        description: "Create your own quote: the Gurbani line in Gurmukhi (needed)"
+        required: false
+        default: ""
+      own_punjabi:
+        description: "Create your own quote: Punjabi meaning (optional)"
+        required: false
+        default: ""
+      own_english:
+        description: "Create your own quote: English meaning (optional)"
+        required: false
+        default: ""
+      own_details:
+        description: "Create your own quote: details, e.g. Guru Nanak Dev Ji · Raag Aasaa · Ang 9 (optional)"
+        required: false
+        default: ""
 
 permissions:
   contents: write
@@ -39,7 +55,7 @@ concurrency:
 jobs:
   run:
     # Scheduled runs only happen once the POSTING_ENABLED variable is set to true.
-    if: (github.event_name != 'schedule' || vars.POSTING_ENABLED == 'true') && inputs.what != 'random image'
+    if: (github.event_name != 'schedule' || vars.POSTING_ENABLED == 'true') && inputs.what != 'random image' && inputs.what != 'create your own quote'
     runs-on: macos-15
     timeout-minutes: 45  # room for the 5-minute Instagram Reel retries
     env:
@@ -202,7 +218,8 @@ jobs:
     if: >-
       ${{ (github.event_name == 'schedule' && vars.POSTING_ENABLED == 'true'
            && (github.event.schedule == '30 0 * * *' || github.event.schedule == '0 1 * * *'))
-          || (github.event_name == 'workflow_dispatch' && inputs.what == 'random image') }}
+          || (github.event_name == 'workflow_dispatch'
+              && (inputs.what == 'random image' || inputs.what == 'create your own quote')) }}
     runs-on: macos-15
     timeout-minutes: 30
     concurrency:
@@ -215,11 +232,21 @@ jobs:
         id: check
         env:
           EVENT: ${{ github.event_name }}
+          WHAT: ${{ inputs.what }}
+          OWN_QUOTE: ${{ inputs.own_quote }}
+          OWN_PUNJABI: ${{ inputs.own_punjabi }}
+          OWN_ENGLISH: ${{ inputs.own_english }}
+          OWN_DETAILS: ${{ inputs.own_details }}
         run: |
           today=$(TZ=Asia/Kolkata date +%F)
           echo "today=$today" >> "$GITHUB_OUTPUT"
           git fetch -q --depth=1 origin +refs/heads/main:refs/remotes/origin/main
-          if [ "$EVENT" = schedule ] && git ls-tree --name-only origin/main quote-images/ | grep -q "^quote-images/${today}_"; then
+          if [ "$WHAT" = "create your own quote" ]; then
+            # The typed-in quote, as the app's Quote JSON (base64) for its render mode.
+            custom=$(python3 -I gurbanihome/own_quote.py) || exit 1
+            echo "custom=$custom" >> "$GITHUB_OUTPUT"
+            echo "Your own quote"
+          elif [ "$EVENT" = schedule ] && git ls-tree --name-only origin/main quote-images/ | grep "^quote-images/${today}_" | grep -qv "_own\."; then
             echo "Image for $today is already saved, nothing to do."
             echo "skip=true" >> "$GITHUB_OUTPUT"
           else
@@ -241,21 +268,24 @@ jobs:
         if: steps.check.outputs.skip != 'true'
         env:
           PAST: ${{ steps.check.outputs.past }}
+          RENDER_CUSTOM_QUOTE: ${{ steps.check.outputs.custom }}
         run: |
           git show origin/main:gurbanihome/image-backgrounds-used.txt > used.txt 2>/dev/null || : > used.txt
           bg=$(python3 gurbanihome/reel.py pick-background app/GurbaniHome/Models/CardBackground.swift used.txt)
           echo "Background $bg"
           echo "bg=$bg" >> "$GITHUB_OUTPUT"
-          gurbanihome/render.sh app out quote "$PAST" nodate "$bg"
+          gurbanihome/render.sh app out quote "${PAST:-$(TZ=Asia/Kolkata date +%F)}" nodate "$bg"
 
       - name: Save it to the quote-images folder
         if: steps.check.outputs.skip != 'true'
         env:
           TODAY: ${{ steps.check.outputs.today }}
           BG: ${{ steps.card.outputs.bg }}
+          OWN: ${{ steps.check.outputs.custom != '' }}
         run: |
           file=$(python3 -c 'import json; print(json.load(open("out/manifest.json"))["quote"]["file"])')
-          name="quote-images/${TODAY}_$(TZ=Asia/Kolkata date +%H%M)_IST.${file##*.}"
+          suffix=""; [ "$OWN" = true ] && suffix="_own"
+          name="quote-images/${TODAY}_$(TZ=Asia/Kolkata date +%H%M)_IST${suffix}.${file##*.}"
           cp gurbanihome/reel.py reel-tool.py
           for try in 1 2 3; do
             git fetch -q --depth=1 origin +refs/heads/main:refs/remotes/origin/main

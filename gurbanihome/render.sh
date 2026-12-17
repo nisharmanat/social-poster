@@ -34,6 +34,8 @@ ARGS=(-renderCards "$WHAT")
 [ -n "$DAY" ] && ARGS+=(-renderDate "$DAY")
 [ "$NO_DATE" = nodate ] && ARGS+=(-renderNoDate)
 [ -n "$BACKGROUND" ] && ARGS+=(-renderBackground "$BACKGROUND")
+# A quote typed in by hand ("create your own quote"), as base64 Quote JSON.
+[ -n "${RENDER_CUSTOM_QUOTE:-}" ] && ARGS+=(-renderCustomQuote "$RENDER_CUSTOM_QUOTE")
 xcrun simctl launch --terminate-running-process "$UDID" "$BUNDLE_ID" "${ARGS[@]}"
 
 DATA=$(xcrun simctl get_app_container "$UDID" "$BUNDLE_ID" data)

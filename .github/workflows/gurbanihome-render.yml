@@ -18,7 +18,7 @@ on:
       what:
         description: "Which cards"
         type: choice
-        options: ["daily quote and hukamnama", "daily quote", hukamnama, "random quote", image]
+        options: ["daily quote and hukamnama", "daily quote", hukamnama, "random quote", "random image"]
         default: "daily quote and hukamnama"
       day:
         description: "India date, yyyy-MM-dd (blank for today)"
@@ -39,7 +39,7 @@ concurrency:
 jobs:
   run:
     # Scheduled runs only happen once the POSTING_ENABLED variable is set to true.
-    if: (github.event_name != 'schedule' || vars.POSTING_ENABLED == 'true') && inputs.what != 'image'
+    if: (github.event_name != 'schedule' || vars.POSTING_ENABLED == 'true') && inputs.what != 'random image'
     runs-on: macos-15
     timeout-minutes: 45  # room for the 5-minute Instagram Reel retries
     env:
@@ -202,7 +202,7 @@ jobs:
     if: >-
       ${{ (github.event_name == 'schedule' && vars.POSTING_ENABLED == 'true'
            && (github.event.schedule == '30 0 * * *' || github.event.schedule == '0 1 * * *'))
-          || (github.event_name == 'workflow_dispatch' && inputs.what == 'image') }}
+          || (github.event_name == 'workflow_dispatch' && inputs.what == 'random image') }}
     runs-on: macos-15
     timeout-minutes: 30
     concurrency:

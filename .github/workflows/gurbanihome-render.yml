@@ -1,6 +1,21 @@
 name: Gurbani Home - make cards and post
 
+# The name each run shows in the Actions list
+run-name: >-
+  ${{ github.event_name == 'schedule'
+      && ((github.event.schedule == '30 0 * * *' || github.event.schedule == '0 1 * * *')
+          && 'Daily quote (GitHub schedule)' || 'Hukamnama (GitHub schedule)')
+      || inputs.what == 'random image' && 'Random image'
+      || format('{0}{1}',
+           inputs.what == 'daily quote' && 'Daily quote'
+           || inputs.what == 'hukamnama' && 'Hukamnama'
+           || inputs.what == 'random quote' && 'Random quote Reel'
+           || 'Daily quote and Hukamnama',
+           !inputs.post && ' (cards only, not posted)' || '') }}
+
 on:
+  # cron-job.org starts these on time through workflow_dispatch. GitHub's own schedule below often
+  # starts hours late, so it is only the backup: a run stops early if its post is already out.
   schedule:
     # Hukamnama: tries from 03:15 IST until it's posted (SGPC publishes around 3 to 3:30 AM IST).
     # Runs after it's posted stop early. GitHub can start scheduled runs some minutes late.
@@ -9,8 +24,7 @@ on:
     - cron: "45 22 * * *"  # 04:15 IST
     - cron: "30 23 * * *"  # 05:00 IST
     - cron: "15 0 * * *"   # 05:45 IST
-    # Daily quote Reel, with a second try in case GitHub skips the first. The same two times also
-    # save the image of a random past quote (no date, no music) to quote-images/, for posting by hand.
+    # Daily quote Reel, with a second try in case GitHub skips the first
     - cron: "30 0 * * *"   # 06:00 IST
     - cron: "0 1 * * *"    # 06:30 IST
   workflow_dispatch:
@@ -32,8 +46,17 @@ on:
 permissions:
   contents: write
 
+# Only one run can wait in a line; a newer one takes its place. So the daily quote and the Hukamnama
+# each have their own line. Runs that don't post never wait. "Daily quote and hukamnama" waits in the
+# quote's line here and in the Hukamnama's line below, so nothing can go out twice.
 concurrency:
-  group: gurbanihome
+  group: >-
+    ${{ github.event_name != 'schedule' && !inputs.post && format('gurbanihome-run-{0}', github.run_id)
+        || (github.event.schedule == '30 0 * * *' || github.event.schedule == '0 1 * * *'
+            || inputs.what == 'daily quote' || inputs.what == 'daily quote and hukamnama') && 'gurbanihome-quote'
+        || (github.event_name == 'schedule' || inputs.what == 'hukamnama') && 'gurbanihome-hukamnama'
+        || inputs.what == 'random quote' && 'gurbanihome-reel'
+        || format('gurbanihome-run-{0}', github.run_id) }}
   cancel-in-progress: false
 
 jobs:
@@ -42,6 +65,11 @@ jobs:
     if: (github.event_name != 'schedule' || vars.POSTING_ENABLED == 'true') && inputs.what != 'random image'
     runs-on: macos-15
     timeout-minutes: 45  # room for the 5-minute Instagram Reel retries
+    concurrency:
+      group: >-
+        ${{ inputs.what == 'daily quote and hukamnama' && inputs.post && 'gurbanihome-hukamnama'
+            || format('gurbanihome-job-{0}', github.run_id) }}
+      cancel-in-progress: false
     env:
       FB_PAGE_TOKEN: ${{ secrets.FB_PAGE_TOKEN }}
       FB_PAGE_ID: ${{ secrets.FB_PAGE_ID }}
@@ -195,14 +223,10 @@ jobs:
 
   quote-image:
     # The image of a random past quote (no date, no music), saved to the quote-images folder on
-    # main for posting by hand. Runs alongside the daily quote at 06:00 IST, with a second try at
-    # 06:30 IST that does nothing if the day's image is already saved. Nothing is posted.
+    # main for posting by hand. Started once a day by cron-job.org, or by hand. Nothing is posted.
     # Every run picks a new quote and a new background; each background is used once before any
-    # repeats (gurbanihome/image-backgrounds-used.txt). Started by hand, it always makes a new image.
-    if: >-
-      ${{ (github.event_name == 'schedule' && vars.POSTING_ENABLED == 'true'
-           && (github.event.schedule == '30 0 * * *' || github.event.schedule == '0 1 * * *'))
-          || (github.event_name == 'workflow_dispatch' && inputs.what == 'random image') }}
+    # repeats (gurbanihome/image-backgrounds-used.txt).
+    if: github.event_name == 'workflow_dispatch' && inputs.what == 'random image'
     runs-on: macos-15
     timeout-minutes: 30
     concurrency:
@@ -211,26 +235,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Check if today's image is already saved
-        id: check
-        env:
-          EVENT: ${{ github.event_name }}
+      - name: Pick a random past quote
+        id: pick
         run: |
           today=$(TZ=Asia/Kolkata date +%F)
-          echo "today=$today" >> "$GITHUB_OUTPUT"
+          past=$(python3 gurbanihome/reel.py pick-day "$today" random)
           git fetch -q --depth=1 origin +refs/heads/main:refs/remotes/origin/main
-          # Images made with "Gurbani Home - create your own quote" (..._own.jpg) don't count.
-          if [ "$EVENT" = schedule ] && git ls-tree --name-only origin/main quote-images/ | grep "^quote-images/${today}_" | grep -qv "_own\."; then
-            echo "Image for $today is already saved, nothing to do."
-            echo "skip=true" >> "$GITHUB_OUTPUT"
-          else
-            past=$(python3 gurbanihome/reel.py pick-day "$today" random)
-            echo "past=$past" >> "$GITHUB_OUTPUT"
-            echo "Image for $today: quote of $past"
-          fi
+          echo "today=$today" >> "$GITHUB_OUTPUT"
+          echo "past=$past" >> "$GITHUB_OUTPUT"
+          echo "Image for $today: quote of $past"
 
       - name: Get the Gurbani Home app code
-        if: steps.check.outputs.skip != 'true'
         uses: actions/checkout@v4
         with:
           repository: nisharmanat/gurbaniHome
@@ -239,9 +254,8 @@ jobs:
 
       - name: Make the card
         id: card
-        if: steps.check.outputs.skip != 'true'
         env:
-          PAST: ${{ steps.check.outputs.past }}
+          PAST: ${{ steps.pick.outputs.past }}
         run: |
           git show origin/main:gurbanihome/image-backgrounds-used.txt > used.txt 2>/dev/null || : > used.txt
           bg=$(python3 gurbanihome/reel.py pick-background app/GurbaniHome/Models/CardBackground.swift used.txt)
@@ -250,9 +264,8 @@ jobs:
           gurbanihome/render.sh app out quote "$PAST" nodate "$bg"
 
       - name: Save it to the quote-images folder
-        if: steps.check.outputs.skip != 'true'
         env:
-          TODAY: ${{ steps.check.outputs.today }}
+          TODAY: ${{ steps.pick.outputs.today }}
           BG: ${{ steps.card.outputs.bg }}
         run: |
           file=$(python3 -c 'import json; print(json.load(open("out/manifest.json"))["quote"]["file"])')
